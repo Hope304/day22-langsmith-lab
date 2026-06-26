@@ -16,14 +16,15 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import config
 
 
-def get_llm(provider: str = None, temperature: float = 0.0):
+def get_llm(provider: str = None, temperature: float = 0.0, model: str = None):
     """
     Trả về BaseChatModel tương ứng với provider được chọn.
 
     Args:
-        provider    : "openai" | "gemini" | "anthropic" | "ollama" | "openrouter"
-                      Mặc định: đọc PROVIDER từ .env (config.PROVIDER)
+        provider    : "openai" | "gemini" | "anthropic" | "ollama" | "openrouter" | "deepseek"
+                       Mặc định: đọc PROVIDER từ .env (config.PROVIDER)
         temperature : độ ngẫu nhiên (0.0 = tất định, 1.0 = sáng tạo)
+        model       : override model name cho provider hiện tại
 
     Returns:
         BaseChatModel instance sẵn sàng sử dụng
@@ -37,7 +38,7 @@ def get_llm(provider: str = None, temperature: float = 0.0):
     if provider == "openai":
         from langchain_openai import ChatOpenAI
         kwargs = {
-            "model": config.OPENAI_MODEL,
+            "model": model or config.OPENAI_MODEL,
             "api_key": config.OPENAI_API_KEY,
             "temperature": temperature,
         }
@@ -48,7 +49,7 @@ def get_llm(provider: str = None, temperature: float = 0.0):
     elif provider == "gemini":
         from langchain_google_genai import ChatGoogleGenerativeAI
         return ChatGoogleGenerativeAI(
-            model=config.GEMINI_MODEL,
+            model=model or config.GEMINI_MODEL,
             google_api_key=config.GOOGLE_API_KEY,
             temperature=temperature,
         )
@@ -56,7 +57,7 @@ def get_llm(provider: str = None, temperature: float = 0.0):
     elif provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
         return ChatAnthropic(
-            model=config.ANTHROPIC_MODEL,
+            model=model or config.ANTHROPIC_MODEL,
             api_key=config.ANTHROPIC_API_KEY,
             temperature=temperature,
         )
@@ -64,7 +65,7 @@ def get_llm(provider: str = None, temperature: float = 0.0):
     elif provider == "ollama":
         from langchain_ollama import ChatOllama
         return ChatOllama(
-            model=config.OLLAMA_MODEL,
+            model=model or config.OLLAMA_MODEL,
             base_url=config.OLLAMA_BASE_URL,
             temperature=temperature,
         )
@@ -73,16 +74,25 @@ def get_llm(provider: str = None, temperature: float = 0.0):
         # OpenRouter dùng OpenAI-compatible API
         from langchain_openai import ChatOpenAI
         return ChatOpenAI(
-            model=config.OPENROUTER_MODEL,
+            model=model or config.OPENROUTER_MODEL,
             api_key=config.OPENROUTER_API_KEY,
             base_url=config.OPENROUTER_BASE_URL,
+            temperature=temperature,
+        )
+
+    elif provider == "deepseek":
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(
+            model=model or config.DEEPSEEK_MODEL,
+            api_key=config.DEEPSEEK_API_KEY,
+            base_url=config.DEEPSEEK_BASE_URL,
             temperature=temperature,
         )
 
     else:
         raise ValueError(
             f"Provider không hợp lệ: '{provider}'. "
-            "Chọn một trong: openai, gemini, anthropic, ollama, openrouter"
+            "Chọn một trong: openai, gemini, anthropic, ollama, openrouter, deepseek"
         )
 
 
@@ -92,7 +102,7 @@ def get_embeddings(provider: str = None):
 
     Lưu ý quan trọng:
         - Anthropic KHÔNG có Embeddings API → tự động fallback về OpenAI embeddings
-        - OpenRouter cũng dùng OpenAI embeddings (không có API embeddings riêng)
+        - OpenRouter dùng OpenAI-compatible embeddings endpoint nếu tài khoản/model hỗ trợ
         - Ollama cần model embedding riêng (mặc định: nomic-embed-text)
           Cài đặt: ollama pull nomic-embed-text
 
@@ -103,9 +113,13 @@ def get_embeddings(provider: str = None):
     Returns:
         Embeddings instance sẵn sàng sử dụng
     """
-    provider = (provider or config.PROVIDER).lower()
+    provider = (provider or config.EMBEDDING_PROVIDER or config.PROVIDER).lower()
 
-    if provider in ("openai", "openrouter"):
+    if provider == "local_hashing":
+        from utils.local_embeddings import LocalHashingEmbeddings
+        return LocalHashingEmbeddings(dim=config.LOCAL_EMBEDDING_DIM)
+
+    if provider == "openai":
         from langchain_openai import OpenAIEmbeddings
         kwargs = {
             "model": config.OPENAI_EMBEDDING_MODEL,
@@ -114,6 +128,18 @@ def get_embeddings(provider: str = None):
         if config.OPENAI_BASE_URL:
             kwargs["base_url"] = config.OPENAI_BASE_URL
         return OpenAIEmbeddings(**kwargs)
+
+    elif provider == "openrouter":
+        from langchain_openai import OpenAIEmbeddings
+        return OpenAIEmbeddings(
+            model=config.OPENROUTER_EMBEDDING_MODEL,
+            api_key=config.OPENROUTER_API_KEY,
+            base_url=config.OPENROUTER_BASE_URL,
+        )
+
+    elif provider == "deepseek":
+        from utils.local_embeddings import LocalHashingEmbeddings
+        return LocalHashingEmbeddings(dim=config.LOCAL_EMBEDDING_DIM)
 
     elif provider == "gemini":
         from langchain_google_genai import GoogleGenerativeAIEmbeddings
@@ -141,5 +167,5 @@ def get_embeddings(provider: str = None):
     else:
         raise ValueError(
             f"Provider không hợp lệ: '{provider}'. "
-            "Chọn một trong: openai, gemini, anthropic, ollama, openrouter"
+            "Chọn một trong: openai, gemini, anthropic, ollama, openrouter, deepseek, local_hashing"
         )
